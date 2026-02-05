@@ -163,7 +163,7 @@
             z-index: 15;
         }
 
-        /* Background photos after YES */
+        /* Background photos after YES - UPDATED */
         .background-photos {
             position: fixed;
             top: 0;
@@ -177,27 +177,27 @@
 
         .background-photo-frame {
             position: absolute;
-            width: 250px;
-            height: 250px;
-            border-radius: 20px;
+            width: 320px; /* Bigger size */
+            height: 320px; /* Bigger size */
+            border-radius: 15px;
             overflow: hidden;
-            border: 8px solid rgba(255, 77, 109, 0.9);
-            box-shadow: 0 15px 35px rgba(0, 0, 0, 0.3);
+            border: 10px solid rgba(255, 77, 109, 0.85);
+            box-shadow: 0 15px 35px rgba(0, 0, 0, 0.4);
             opacity: 0;
             object-fit: cover;
             background: rgba(255, 255, 255, 0.95);
-            padding: 15px;
+            padding: 10px;
             display: flex;
             justify-content: center;
             align-items: center;
-            animation: floatInOut 15s infinite ease-in-out;
+            animation: quickFloatInOut 6s infinite ease-in-out; /* Faster animation */
         }
 
         .background-photo-frame img {
             width: 100%;
             height: 100%;
             object-fit: cover;
-            border-radius: 12px;
+            border-radius: 8px;
         }
 
         .frame-decoration {
@@ -210,24 +210,24 @@
         }
 
         .frame-decoration.heart {
-            top: -25px;
-            right: -25px;
+            top: -20px;
+            right: -20px;
         }
 
         .frame-decoration.kiss {
-            bottom: -25px;
-            left: -25px;
+            bottom: -20px;
+            left: -20px;
         }
 
         .frame-decoration.heart2 {
-            bottom: -20px;
+            bottom: -15px;
             right: 10px;
             font-size: 2.5rem;
         }
 
         .frame-decoration.kiss2 {
             top: 10px;
-            left: -20px;
+            left: -15px;
             font-size: 2.5rem;
         }
 
@@ -332,7 +332,6 @@
             bottom: 20px;
             right: 20px;
             z-index: 100;
-            display: none;
         }
 
         .audio-btn {
@@ -365,22 +364,23 @@
             }
         }
 
-        @keyframes floatInOut {
+        /* Faster animation for background photos */
+        @keyframes quickFloatInOut {
             0% {
                 opacity: 0;
-                transform: scale(0.8) translateY(50px) rotate(0deg);
+                transform: scale(0.9) translateY(20px) rotate(0deg);
             }
             20% {
                 opacity: 1;
                 transform: scale(1) translateY(0) rotate(5deg);
             }
-            80% {
+            70% {
                 opacity: 1;
                 transform: scale(1) translateY(0) rotate(5deg);
             }
             100% {
                 opacity: 0;
-                transform: scale(0.8) translateY(-50px) rotate(0deg);
+                transform: scale(0.9) translateY(-20px) rotate(0deg);
             }
         }
 
@@ -475,7 +475,11 @@
         let currentPhotoIndex = 0;
         let isSongPlaying = false;
         let isNoButtonAbsolute = false;
-        let restrictedZones = [];
+        let activeBackgroundPhotos = [];
+        let backgroundPhotoInterval;
+        const MAX_BACKGROUND_PHOTOS = 5; // 4-5 photos at once
+        const BACKGROUND_PHOTO_SIZE = 320;
+        const PHOTOS_PER_BATCH = 4; // Create 4 photos at once
 
         // Photo URLs
         const photoUrls = [
@@ -540,54 +544,75 @@
             "I love youuu sm!"
         ];
 
-        // Define restricted zones where NO button cannot land
+        // Define restricted zones where elements cannot overlap
         function defineRestrictedZones() {
-            restrictedZones = [];
+            const zones = [];
             
             // Get main container position
             const containerRect = mainContainer.getBoundingClientRect();
             
             // Add container zone (with padding)
-            restrictedZones.push({
-                x: containerRect.left - 10,
-                y: containerRect.top - 10,
-                width: containerRect.width + 20,
-                height: containerRect.height + 20
+            zones.push({
+                x: containerRect.left - 60,
+                y: containerRect.top - 60,
+                width: containerRect.width + 120,
+                height: containerRect.height + 120,
+                type: 'container'
             });
             
             // Add romantic messages zones
-            document.querySelectorAll('.romantic-message').forEach(msg => {
+            document.querySelectorAll('.romantic-message').forEach((msg, index) => {
                 const rect = msg.getBoundingClientRect();
-                restrictedZones.push({
-                    x: rect.left - 15,
-                    y: rect.top - 15,
-                    width: rect.width + 30,
-                    height: rect.height + 30
+                zones.push({
+                    x: rect.left - 40,
+                    y: rect.top - 40,
+                    width: rect.width + 80,
+                    height: rect.height + 80,
+                    type: 'message'
                 });
             });
             
-            // Add audio controls zone if visible
-            if (audioControls.style.display !== 'none') {
-                const audioRect = audioControls.getBoundingClientRect();
-                restrictedZones.push({
-                    x: audioRect.left - 15,
-                    y: audioRect.top - 15,
-                    width: audioRect.width + 30,
-                    height: audioRect.height + 30
+            // Add audio controls zone
+            const audioRect = audioControls.getBoundingClientRect();
+            zones.push({
+                x: audioRect.left - 40,
+                y: audioRect.top - 40,
+                width: audioRect.width + 80,
+                height: audioRect.height + 80,
+                type: 'audio'
+            });
+            
+            // Add existing background photo zones
+            activeBackgroundPhotos.forEach(photo => {
+                zones.push({
+                    x: photo.x - 30,
+                    y: photo.y - 30,
+                    width: photo.width + 60,
+                    height: photo.height + 60,
+                    type: 'background-photo'
                 });
-            }
+            });
+            
+            return zones;
         }
 
         // Check if a position is safe (not in restricted zones)
-        function isPositionSafe(x, y, btnWidth, btnHeight) {
-            const btnRect = {
+        function isPositionSafe(x, y, width, height, zones) {
+            const elementRect = {
                 left: x,
                 top: y,
-                right: x + btnWidth,
-                bottom: y + btnHeight
+                right: x + width,
+                bottom: y + height
             };
             
-            for (const zone of restrictedZones) {
+            // Keep some margin from edges
+            if (x < 30 || y < 30 || 
+                x + width > window.innerWidth - 30 || 
+                y + height > window.innerHeight - 30) {
+                return false;
+            }
+            
+            for (const zone of zones) {
                 const zoneRect = {
                     left: zone.x,
                     top: zone.y,
@@ -596,10 +621,10 @@
                 };
                 
                 // Check for overlap
-                if (!(btnRect.right < zoneRect.left || 
-                      btnRect.left > zoneRect.right || 
-                      btnRect.bottom < zoneRect.top || 
-                      btnRect.top > zoneRect.bottom)) {
+                if (!(elementRect.right < zoneRect.left || 
+                      elementRect.left > zoneRect.right || 
+                      elementRect.bottom < zoneRect.top || 
+                      elementRect.top > zoneRect.bottom)) {
                     return false;
                 }
             }
@@ -607,14 +632,87 @@
             return true;
         }
 
-        // Get a random safe position for NO button
-        function getRandomSafePosition() {
-            const btnWidth = noBtn.offsetWidth;
-            const btnHeight = noBtn.offsetHeight;
+        // Get multiple safe positions for background photos
+        function getSafePositions(count) {
+            const frameWidth = BACKGROUND_PHOTO_SIZE;
+            const frameHeight = BACKGROUND_PHOTO_SIZE;
             const windowWidth = window.innerWidth;
             const windowHeight = window.innerHeight;
             
-            defineRestrictedZones();
+            const zones = defineRestrictedZones();
+            const positions = [];
+            
+            // Define quadrants for better distribution
+            const quadrants = [
+                { x1: 30, y1: 30, x2: windowWidth/2 - frameWidth/2, y2: windowHeight/2 - frameHeight/2 }, // Top-left
+                { x1: windowWidth/2 - frameWidth/2, y1: 30, x2: windowWidth - frameWidth - 30, y2: windowHeight/2 - frameHeight/2 }, // Top-right
+                { x1: 30, y1: windowHeight/2 - frameHeight/2, x2: windowWidth/2 - frameWidth/2, y2: windowHeight - frameHeight - 30 }, // Bottom-left
+                { x1: windowWidth/2 - frameWidth/2, y1: windowHeight/2 - frameHeight/2, x2: windowWidth - frameWidth - 30, y2: windowHeight - frameHeight - 30 } // Bottom-right
+            ];
+            
+            // Try to place photos in different quadrants
+            for (let i = 0; i < count && i < quadrants.length; i++) {
+                const quadrant = quadrants[i];
+                let attempts = 0;
+                const maxAttempts = 30;
+                
+                while (attempts < maxAttempts) {
+                    const x = quadrant.x1 + Math.random() * (quadrant.x2 - quadrant.x1);
+                    const y = quadrant.y1 + Math.random() * (quadrant.y2 - quadrant.y1);
+                    
+                    if (isPositionSafe(x, y, frameWidth, frameHeight, zones)) {
+                        positions.push({ x, y, width: frameWidth, height: frameHeight });
+                        // Update zones with this new position
+                        zones.push({
+                            x: x - 30,
+                            y: y - 30,
+                            width: frameWidth + 60,
+                            height: frameHeight + 60,
+                            type: 'background-photo'
+                        });
+                        break;
+                    }
+                    attempts++;
+                }
+            }
+            
+            // If we need more positions than quadrants, try random positions
+            if (positions.length < count) {
+                const needed = count - positions.length;
+                for (let i = 0; i < needed; i++) {
+                    let attempts = 0;
+                    const maxAttempts = 50;
+                    
+                    while (attempts < maxAttempts) {
+                        const x = 30 + Math.random() * (windowWidth - frameWidth - 60);
+                        const y = 30 + Math.random() * (windowHeight - frameHeight - 60);
+                        
+                        if (isPositionSafe(x, y, frameWidth, frameHeight, zones)) {
+                            positions.push({ x, y, width: frameWidth, height: frameHeight });
+                            // Update zones with this new position
+                            zones.push({
+                                x: x - 30,
+                                y: y - 30,
+                                width: frameWidth + 60,
+                                height: frameHeight + 60,
+                                type: 'background-photo'
+                            });
+                            break;
+                        }
+                        attempts++;
+                    }
+                }
+            }
+            
+            return positions;
+        }
+
+        // Get a random safe position for NO button
+        function getRandomSafePositionForButton(btnWidth, btnHeight) {
+            const windowWidth = window.innerWidth;
+            const windowHeight = window.innerHeight;
+            
+            const zones = defineRestrictedZones();
             
             let attempts = 0;
             const maxAttempts = 100;
@@ -623,7 +721,7 @@
                 const x = Math.random() * (windowWidth - btnWidth - 40) + 20;
                 const y = Math.random() * (windowHeight - btnHeight - 40) + 20;
                 
-                if (isPositionSafe(x, y, btnWidth, btnHeight)) {
+                if (isPositionSafe(x, y, btnWidth, btnHeight, zones)) {
                     return { x, y };
                 }
                 
@@ -642,7 +740,7 @@
                 isNoButtonAbsolute = true;
             }
             
-            const safePosition = getRandomSafePosition();
+            const safePosition = getRandomSafePositionForButton(noBtn.offsetWidth, noBtn.offsetHeight);
             
             // Smooth transition
             noBtn.style.transition = 'all 0.5s ease';
@@ -706,15 +804,36 @@
             showPhoto(nextIndex);
         }
 
-        // Create beautiful background photo frames
-        function createBackgroundPhotos() {
-            backgroundPhotos.innerHTML = '';
-            backgroundPhotos.style.display = 'block';
+        // Create multiple background photos at once
+        function createBackgroundPhotosBatch() {
+            // Remove all existing photos if we have too many
+            if (activeBackgroundPhotos.length >= MAX_BACKGROUND_PHOTOS) {
+                activeBackgroundPhotos.forEach(photo => {
+                    if (photo.element) {
+                        photo.element.remove();
+                    }
+                });
+                activeBackgroundPhotos = [];
+            }
             
-            // Use all photos except the last one (together.jpg)
-            const photosForBackground = photoUrls.slice(0, photoUrls.length - 1);
+            // Get safe positions for multiple photos
+            const positions = getSafePositions(PHOTOS_PER_BATCH);
             
-            photosForBackground.forEach((photoUrl, index) => {
+            // Use available photos (excluding the last one which is the "together" photo)
+            const availablePhotos = [...photoUrls.slice(0, photoUrls.length - 1)];
+            
+            // Shuffle photos
+            for (let i = availablePhotos.length - 1; i > 0; i--) {
+                const j = Math.floor(Math.random() * (i + 1));
+                [availablePhotos[i], availablePhotos[j]] = [availablePhotos[j], availablePhotos[i]];
+            }
+            
+            // Create photos for each position
+            positions.forEach((position, index) => {
+                if (index >= availablePhotos.length) return;
+                
+                const photoUrl = availablePhotos[index];
+                
                 // Create frame container
                 const frame = document.createElement('div');
                 frame.className = 'background-photo-frame';
@@ -748,32 +867,71 @@
                 frame.appendChild(heart2);
                 frame.appendChild(kiss2);
                 
-                // Random position
-                const x = 5 + Math.random() * 85;
-                const y = 5 + Math.random() * 85;
-                frame.style.left = `${x}%`;
-                frame.style.top = `${y}%`;
+                // Set position
+                frame.style.left = `${position.x}px`;
+                frame.style.top = `${position.y}px`;
                 
-                // Random animation
-                const delay = Math.random() * 10;
-                const duration = 12 + Math.random() * 8;
+                // Random faster animation
+                const delay = Math.random() * 1; // Very short delay
+                const duration = 4 + Math.random() * 2; // Fast duration (4-6 seconds)
                 frame.style.animationDelay = `${delay}s`;
                 frame.style.animationDuration = `${duration}s`;
                 
-                // Small rotation (not upside down)
-                const rotation = -30 + Math.random() * 60;
+                // Random rotation
+                const rotation = -15 + Math.random() * 30;
                 frame.style.transform = `rotate(${rotation}deg)`;
                 
+                // Add to background photos container
                 backgroundPhotos.appendChild(frame);
+                
+                // Store reference
+                activeBackgroundPhotos.push({
+                    element: frame,
+                    x: position.x,
+                    y: position.y,
+                    width: position.width,
+                    height: position.height
+                });
+                
+                // Remove photo when animation ends
+                setTimeout(() => {
+                    if (frame.parentNode) {
+                        frame.remove();
+                    }
+                    // Remove from active photos
+                    const photoIndex = activeBackgroundPhotos.findIndex(p => p.element === frame);
+                    if (photoIndex > -1) {
+                        activeBackgroundPhotos.splice(photoIndex, 1);
+                    }
+                }, (duration + delay) * 1000);
             });
         }
 
-        // Play romantic song
+        // Start creating background photos continuously
+        function startBackgroundPhotos() {
+            backgroundPhotos.style.display = 'block';
+            activeBackgroundPhotos = [];
+            
+            // Create initial batch of photos
+            createBackgroundPhotosBatch();
+            
+            // Continue creating new batches at intervals
+            backgroundPhotoInterval = setInterval(() => {
+                createBackgroundPhotosBatch();
+            }, 4000); // Create new batch every 4 seconds (faster than before)
+        }
+
+        // Stop creating background photos
+        function stopBackgroundPhotos() {
+            clearInterval(backgroundPhotoInterval);
+        }
+
+        // Play romantic song automatically
         function playRomanticSong() {
             audioControls.style.display = 'block';
             audioElement.volume = 0.5;
             
-            // Try to play the song
+            // Try to play the song automatically
             const playPromise = audioElement.play();
             
             if (playPromise !== undefined) {
@@ -781,40 +939,42 @@
                     isSongPlaying = true;
                     playPauseIcon.className = 'fas fa-pause';
                 }).catch(error => {
-                    console.log("Audio play failed:", error);
+                    console.log("Auto-play failed, showing manual button:", error);
+                    isSongPlaying = false;
+                    playPauseIcon.className = 'fas fa-play';
                     showManualPlayButton();
                 });
             }
         }
 
         function showManualPlayButton() {
-            const playBtn = document.createElement('button');
-            playBtn.textContent = "🎵 Click to play romantic song";
-            playBtn.style.cssText = `
-                position: fixed;
-                bottom: 100px;
-                right: 20px;
-                background: linear-gradient(45deg, #ff4d6d, #ff8fa3);
+            // Change the play button to indicate it needs to be clicked
+            playPauseBtn.style.backgroundColor = '#ff3355';
+            playPauseBtn.style.animation = 'pulse 1.5s infinite';
+            
+            // Add a tooltip or message
+            const tooltip = document.createElement('div');
+            tooltip.textContent = "Click to play music";
+            tooltip.style.cssText = `
+                position: absolute;
+                bottom: 70px;
+                right: 0;
+                background: rgba(0,0,0,0.8);
                 color: white;
-                border: none;
-                padding: 12px 24px;
-                border-radius: 30px;
-                cursor: pointer;
-                z-index: 1000;
-                box-shadow: 0 5px 20px rgba(0,0,0,0.3);
-                font-size: 1rem;
-                font-weight: bold;
-                transition: all 0.3s;
+                padding: 8px 12px;
+                border-radius: 10px;
+                font-size: 0.9rem;
+                white-space: nowrap;
+                z-index: 1001;
             `;
-            playBtn.onmouseover = () => playBtn.style.transform = 'scale(1.05)';
-            playBtn.onmouseout = () => playBtn.style.transform = 'scale(1)';
-            playBtn.onclick = () => {
-                audioElement.play();
-                isSongPlaying = true;
-                playBtn.remove();
-                playPauseIcon.className = 'fas fa-pause';
-            };
-            document.body.appendChild(playBtn);
+            audioControls.appendChild(tooltip);
+            
+            // Remove tooltip after 5 seconds
+            setTimeout(() => {
+                if (tooltip.parentNode) {
+                    tooltip.remove();
+                }
+            }, 5000);
         }
 
         // NO button click handler
@@ -881,11 +1041,8 @@
             // Show final message
             finalMessage.style.display = 'block';
 
-            // Create background photos
-            createBackgroundPhotos();
-            
-            // Play romantic song
-            playRomanticSong();
+            // Start creating background photos continuously
+            startBackgroundPhotos();
             
             // Create heart shower
             createHeartShower();
@@ -973,17 +1130,47 @@
             createHearts();
             initializePhotos();
             rotateRomanticMessages();
-            defineRestrictedZones();
+            
+            // Start playing romantic song automatically
+            setTimeout(() => {
+                playRomanticSong();
+            }, 1000);
             
             // Check for song file
             audioElement.addEventListener('error', function() {
                 console.log("Error loading audio file. Please ensure 'song.mp3' is in the same directory.");
+                const errorMsg = document.createElement('div');
+                errorMsg.textContent = "Music file not found. Please add 'song.mp3' to the same folder.";
+                errorMsg.style.cssText = `
+                    position: fixed;
+                    bottom: 100px;
+                    right: 20px;
+                    background: #ff6b6b;
+                    color: white;
+                    padding: 10px 15px;
+                    border-radius: 10px;
+                    z-index: 1000;
+                    font-size: 0.9rem;
+                    max-width: 200px;
+                `;
+                document.body.appendChild(errorMsg);
+                setTimeout(() => errorMsg.remove(), 5000);
+            });
+            
+            // Update audio button when song ends
+            audioElement.addEventListener('ended', function() {
+                isSongPlaying = false;
+                playPauseIcon.className = 'fas fa-play';
             });
         });
 
         // Update on resize
         window.addEventListener('resize', function() {
-            defineRestrictedZones();
+            // If background photos are active, reposition them
+            if (backgroundPhotos.style.display === 'block') {
+                stopBackgroundPhotos();
+                setTimeout(() => startBackgroundPhotos(), 100);
+            }
         });
     </script>
 </body>
